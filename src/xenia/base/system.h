@@ -10,6 +10,7 @@
 #ifndef XENIA_BASE_SYSTEM_H_
 #define XENIA_BASE_SYSTEM_H_
 
+#include <atomic>
 #include <filesystem>
 #include <string_view>
 
@@ -37,6 +38,9 @@ enum class SimpleMessageBoxType {
   Warning,
   Error,
 };
+
+// XeniaRedux: set by runs that must never put a window on the screen.
+inline std::atomic<bool> simple_message_boxes_suppressed{false};
 
 // This is expected to block the caller until the message box is closed.
 void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message);

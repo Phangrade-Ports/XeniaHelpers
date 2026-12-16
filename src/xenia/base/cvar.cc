@@ -72,15 +72,40 @@ void ParseLaunchArguments(int& argc, char**& argv,
     // XeniaRedux: accept the cross-emulator --qa-* spellings of the qa_* flags.
     std::vector<std::string> args(argv, argv + argc);
     std::vector<const char*> arg_pointers;
+    // With a separate --qa-export-dir, --qa-export lists the kinds wanted.
+    const bool qa_export_dir =
+        std::any_of(args.begin(), args.end(), [](const std::string& arg) {
+          return arg.rfind("--qa-export-dir", 0) == 0 ||
+                 arg.rfind("--qa_export_dir", 0) == 0;
+        });
+    bool qa_range_next = false;
+    // "1-N", the vblanks another helper is given, ends at N.
+    const auto range_end = [](std::string& arg, size_t at) {
+      if (arg.compare(at, 2, "1-") == 0) {
+        arg.erase(at, 2);
+      }
+    };
     for (auto& arg : args) {
+      if (qa_range_next) {
+        range_end(arg, 0);
+        qa_range_next = false;
+      }
       if (arg.rfind("--qa-", 0) == 0) {
         const size_t end = std::min(arg.find('='), arg.size());
         std::replace(arg.begin() + 2, arg.begin() + end, '-', '_');
         std::string name = arg.substr(2, end - 2);
         if (name == "qa_export_dir") {
           arg.replace(2, end - 2, "qa_export");
-        } else if (name == "qa_stop_vblank") {
+        } else if (name == "qa_export" && qa_export_dir) {
+          arg.replace(2, end - 2, "qa_export_kinds");
+        } else if (name == "qa_stop_vblank" || name == "qa_vblanks") {
           arg.replace(2, end - 2, "qa_vblanks");
+          const size_t value = arg.find('=');
+          if (value == std::string::npos) {
+            qa_range_next = true;
+          } else {
+            range_end(arg, value + 1);
+          }
         }
       }
       arg_pointers.push_back(arg.c_str());
@@ -112,6 +137,13 @@ void ParseLaunchArguments(int& argc, char**& argv,
       }
     }
   } catch (const cxxopts::exceptions::exception& e) {
+    // A --qa run is unattended: no message box, and not a success.
+    for (int i = 1; i < argc; ++i) {
+      if (std::string_view(argv[i]).rfind("--qa", 0) == 0) {
+        std::cerr << "Invalid launch options: " << e.what() << std::endl;
+        exit(2);
+      }
+    }
     xe::AttachConsole();
     if (xe::has_console_attached()) {
       std::cout << e.what() << std::endl;

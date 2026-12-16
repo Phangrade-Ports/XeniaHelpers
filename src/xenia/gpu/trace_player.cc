@@ -83,6 +83,16 @@ void TracePlayer::WaitOnPlayback() {
   xe::threading::Wait(playback_event_.get(), true);
 }
 
+bool TracePlayer::PlayRange(size_t offset, size_t size,
+                            std::chrono::milliseconds timeout) {
+  PlayTrace(trace_data_ + offset, size, TracePlaybackMode::kUntilEnd, false);
+  xe::threading::WaitResult result;
+  do {
+    result = xe::threading::Wait(playback_event_.get(), true, timeout);
+  } while (result == xe::threading::WaitResult::kUserCallback);
+  return result == xe::threading::WaitResult::kSuccess;
+}
+
 void TracePlayer::PlayTrace(const uint8_t* trace_data, size_t trace_size,
                             TracePlaybackMode playback_mode,
                             bool clear_caches) {

@@ -12,24 +12,27 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
-#include <fstream>
 #include <memory>
 #include <mutex>
 
 #include "third_party/fmt/include/fmt/format.h"
-#include "third_party/stb/stb_image_write.h"
 #include "version.h"
 #include "xenia/app/qa_ram_tracker.h"
 #include "xenia/apu/conversion.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
+#include "xenia/base/platform.h"
 #include "xenia/base/qa_export.h"
 #include "xenia/base/redux.h"
+#include "xenia/base/string.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/gpu/qa_capture.h"
-#include "xenia/ui/presenter.h"
+#include "xenia/gpu/qa_trace_replay.h"
+#if XE_PLATFORM_WIN32
+#include "xenia/gpu/d3d12/d3d12_graphics_system.h"
+#endif  // XE_PLATFORM_WIN32
 
 DEFINE_transient_path(qa_export, "",
                       "XeniaRedux: write data about the run (frames, draws, "
@@ -56,6 +59,28 @@ DEFINE_CVar(qa_pass_dump_frame, 0,
             "XeniaRedux: with --qa_export, save each render pass of the first "
             "frame drawn at or after vblank N.",
             "Redux", true, uint64_t);
+
+// Trace replay of a port's snapshot.
+DEFINE_transient_path(qa_load_snapshot, "",
+                      "XeniaRedux: replay the GPU trace of a QASNAP01 snapshot "
+                      "into --qa_export, without a window or a title.",
+                      "Redux");
+DEFINE_CVar(qa_step_frames, 0,
+            "XeniaRedux: with --qa_load_snapshot, replay N frames (0 for the "
+            "snapshot's frame_span).",
+            "Redux", true, uint64_t);
+DEFINE_CVar(qa_rtc_seed, 0,
+            "XeniaRedux: with --qa_load_snapshot, record this RTC seed.",
+            "Redux", true, uint64_t);
+// Part of the cross-emulator command line: a replay is always headless and
+// steps from paused, runs no input and writes every kind of export.
+DEFINE_transient_bool(qa_headless, false, "XeniaRedux: accepted.", "Redux");
+DEFINE_transient_bool(qa_start_paused, false, "XeniaRedux: accepted.", "Redux");
+DEFINE_transient_path(qa_input, "", "XeniaRedux: accepted, named in meta.json.",
+                      "Redux");
+DEFINE_transient_string(qa_export_kinds, "", "XeniaRedux: accepted.", "Redux");
+DEFINE_transient_string(qa_capture_vblanks, "", "XeniaRedux: accepted.",
+                        "Redux");
 DECLARE_string(replay_input);
 
 namespace xe {
@@ -100,39 +125,44 @@ void SaveFrame(uint64_t vblank) {
   auto graphics_system = state->emulator->graphics_system();
   ui::Presenter* presenter =
       graphics_system ? graphics_system->presenter() : nullptr;
-  ui::RawImage image;
-  if (!presenter || !presenter->CaptureGuestOutput(image)) {
-    // Nothing has been shown yet.
-    XELOGI("QA export: no picture at vblank {}", vblank);
-    return;
-  }
-  // The fourth byte of a captured pixel is unused.
-  for (uint32_t y = 0; y < image.height; ++y) {
-    for (uint32_t x = 0; x < image.width; ++x) {
-      image.data[y * image.stride + x * 4 + 3] = 0xFF;
-    }
-  }
-  std::ofstream file(state->session.options().dir / "frames" /
-                         fmt::format("frame_{:06}.png", vblank),
-                     std::ios::binary);
-  const int written = stbi_write_png_to_func(
-      [](void* context, void* data, int size) {
-        static_cast<std::ofstream*>(context)->write(
-            static_cast<const char*>(data), size);
-      },
-      &file, int(image.width), int(image.height), 4, image.data.data(),
-      int(image.stride));
-  file.close();
-  if (written && file) {
+  const auto path = state->session.options().dir / "frames" /
+                    fmt::format("frame_{:06}.png", vblank);
+  if (gpu::QaSaveGuestOutput(presenter, path, nullptr, nullptr, nullptr)) {
     state->session.FrameCaptured(vblank);
   } else {
-    state->session.Drop("a frame PNG could not be written");
+    // Also the case before anything has been shown.
+    XELOGI("QA export: no picture saved at vblank {}", vblank);
   }
 }
 
 }  // namespace
 
 bool Requested() { return !cvars::qa_export.empty(); }
+
+bool SnapshotRequested() { return !cvars::qa_load_snapshot.empty(); }
+
+int RunSnapshot() {
+#if XE_PLATFORM_WIN32
+  if (!Requested()) {
+    std::fprintf(stderr, "QA replay: --qa-export-dir is needed\n");
+    return gpu::kQaReplayRejected;
+  }
+  gpu::QaReplayOptions options;
+  options.snapshot = cvars::qa_load_snapshot;
+  options.export_dir = cvars::qa_export;
+  options.step_frames = cvars::qa_step_frames;
+  options.pass_dump_frame = cvars::qa_pass_dump_frame;
+  options.rtc_seed = cvars::qa_rtc_seed;
+  options.helper_git_sha = XE_BUILD_COMMIT;
+  options.input = xe::path_to_utf8(cvars::qa_input.filename());
+  return gpu::QaRunTraceReplay(options, []() {
+    return std::unique_ptr<gpu::GraphicsSystem>(
+        new gpu::d3d12::D3D12GraphicsSystem());
+  });
+#else
+  return gpu::kQaReplaySetup;
+#endif  // XE_PLATFORM_WIN32
+}
 
 void Start(Emulator* emulator, const std::filesystem::path& media) {
   if (!Requested() || state) {

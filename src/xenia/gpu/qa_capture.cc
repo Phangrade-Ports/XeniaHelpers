@@ -184,10 +184,15 @@ void QaCapture::AfterDraw(CommandProcessor& processor, const RegisterFile& regs,
       line += succeeded ? "\"k\":\"draw\","
                         : "\"k\":\"skip\",\"reason\":\"backend failed\","
                           "\"expected\":false,";
-      line += DrawJson(regs, processor.active_vertex_shader(),
-                       processor.active_pixel_shader(), prim_type, index_count,
-                       indexed) +
-              "}";
+      const Shader* vertex_shader = processor.active_vertex_shader();
+      const QaVertices vertices = RunVertices(regs, vertex_shader);
+      line += DrawJson(regs, vertex_shader, processor.active_pixel_shader(),
+                       prim_type, index_count, indexed, vertices);
+      if (session_.options().geometry) {
+        line += WriteGeometry(regs, vertex_shader, prim_type, vertices, frame,
+                              draw_in_frame_);
+      }
+      line += "}";
     }
     session_.Draw(line);
   }
@@ -214,6 +219,24 @@ void QaCapture::OnSwap(CommandProcessor& processor) {
   passes_in_swap_ = 0;
   draw_in_swap_ = 0;
   ++swap_;
+}
+
+void QaCapture::BeginReplayFrame(uint64_t frame) {
+  if (session_.options().pass_dump_frame == frame &&
+      dump_state_ == DumpState::kWaiting) {
+    dump_state_ = DumpState::kCapturing;
+  }
+}
+
+void QaCapture::EndReplayFrame(uint64_t frame) {
+  // A frame without a render pass must not dump the one after it.
+  if (session_.options().pass_dump_frame == frame) {
+    dump_state_ = DumpState::kDone;
+  }
+}
+
+uint32_t QaCapture::draws_in_frame() const {
+  return frame_ == Frame() - 1 ? draw_in_frame_ : 0;
 }
 
 void QaCapture::ClosePass(const std::vector<uint8_t>& end) {

@@ -43,3 +43,43 @@ the run was stopped from outside. Always name a new or empty folder.
 
 Recording memory hashes and draws makes the run much slower than play, and the files are large: a
 line of `draws.jsonl` is over 1 KB, so a few minutes of a 3D scene is about a gigabyte.
+
+## Replaying a port's snapshot (`--qa_load_snapshot`)
+
+Replays the GPU trace inside a `QASNAP01` snapshot (console 4, tier 2) through the Direct3D 12
+backend and records it with the same files as above. No title runs: there are no guest CPU threads,
+no window, no configuration file and no input.
+
+```
+xenia_canary --qa-load-snapshot frame.qasnap --qa-export-dir out --qa-pass-dump-frame 1 --log_file=out.log
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--qa-load-snapshot <file>` | The snapshot to replay |
+| `--qa-export-dir <dir>` | Where to write. Needed |
+| `--qa-step-frames <K>` | Replays K frames; the snapshot's `frame_span` if not given |
+| `--qa-pass-dump-frame <F>` | The frame whose render passes are dumped; the last one if not given |
+| `--qa-rtc-seed <R>` | Recorded in `meta.json`; the snapshot's if not given |
+
+`--qa-headless`, `--qa-start-paused`, `--qa-export <kinds>`, `--qa-capture-vblanks 1-K`,
+`--qa-vblanks 1-K`, `--qa-input <tape>` and a disc path are accepted, so that the command line can be
+the one given to other helpers.
+
+A frame is one swap in the trace, numbered 1 to K; `snapshot_base_vblank` in `meta.json` is the
+snapshot's `base_vblank`. Written: `meta.json`, `manifest.json`, `vblank_digests.jsonl` (a hash of
+each frame's picture and its draw count), `draws.jsonl`, `bones_or_verts.bin` (`PGEOM001`),
+`frames/` and `passes/`.
+
+The snapshot needs a `META` chunk (JSON with `base_vblank`) and one `FIFO` chunk (`sub_version` 1)
+holding a Xenia `.xtr` trace. Other chunks are ignored: what the trace does not carry is not
+restored. The trace is checked in full before it is played, and written to `qa_replay.tmp.xtr` in
+the export folder while it plays, beside a temporary settings folder, so that nothing outside the export folder (and `--log_file`) is read or written.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Every frame was replayed and recorded |
+| 1 | Replayed, but something could not be recorded (see `manifest.json`) |
+| 2 | The snapshot or the command line was rejected; nothing was written |
+| 3 | The replay crashed or did not finish |
+| 4 | The graphics system could not be set up |

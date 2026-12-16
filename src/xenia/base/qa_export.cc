@@ -15,7 +15,6 @@
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
-#include "xenia/base/qa_export_common.h"
 
 namespace xe {
 namespace redux {
@@ -49,7 +48,7 @@ void RemoveOldOutput(const std::filesystem::path& dir) {
   for (const char* name :
        {"manifest.json", "meta.json", "draws.jsonl", "vblank_digests.jsonl",
         "ram4k_pages.bin", "ram_deltas.jsonl", "audio.pcm", "audio.wav",
-        "audio.json"}) {
+        "audio.json", "bones_or_verts.bin", "qa_replay.tmp.xtr"}) {
     std::filesystem::remove(dir / name, ec);
   }
   for (const auto& entry :
@@ -92,7 +91,9 @@ bool Session::Open(const Options& options) {
   if (options_.draws) {
     draws_ = OpenFile(options_.dir / "draws.jsonl");
   }
-  if (options_.ram_deltas || options_.audio) {
+  const bool digests =
+      options_.digests || options_.ram_deltas || options_.audio;
+  if (digests) {
     digests_ = OpenFile(options_.dir / "vblank_digests.jsonl");
   }
   if (options_.audio) {
@@ -102,11 +103,18 @@ bool Session::Open(const Options& options) {
       qa_wav_header(wav_, 48000, 0);
     }
   }
+  if (options_.geometry) {
+    geometry_ = OpenFile(options_.dir / "bones_or_verts.bin");
+    if (!geometry_ || !qa_geom_begin(geometry_, QA_X360)) {
+      return false;
+    }
+    geometry_bytes_ = sizeof(QaGeomHeader);
+  }
   if (options_.png_every) {
     std::filesystem::create_directories(options_.dir / "frames", ec);
   }
   if ((options_.draws && !draws_) || (options_.audio && (!pcm_ || !wav_)) ||
-      ((options_.ram_deltas || options_.audio) && !digests_)) {
+      (digests && !digests_)) {
     return false;
   }
   WriteManifest(false);
@@ -129,6 +137,21 @@ void Session::Draw(std::string_view json) {
     return;
   }
   ++draw_count_;
+}
+
+uint64_t Session::Geometry(const QaDraw& header, const void* payload,
+                           size_t bytes) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (closed_ || !geometry_) {
+    return 0;
+  }
+  if (!qa_geom_write(geometry_, header, payload, bytes)) {
+    ++dropped_;
+    return 0;
+  }
+  const uint64_t offset = geometry_bytes_;
+  geometry_bytes_ += sizeof(header) + ((bytes + 15) & ~size_t(15));
+  return offset;
 }
 
 void Session::Audio(const int16_t* samples, size_t frame_count) {
@@ -157,7 +180,8 @@ void Session::FrameCaptured(uint64_t vblank) {
   captured_.push_back(vblank);
 }
 
-void Session::Digest(uint64_t vblank, const std::string& ram4k) {
+void Session::Digest(uint64_t vblank, const std::string& ram4k,
+                     const std::string& extra) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (closed_) {
     return;
@@ -179,7 +203,7 @@ void Session::Digest(uint64_t vblank, const std::string& ram4k) {
     audio_frames_at_digest_ = audio_frames_;
     audio_vblank_.clear();
   }
-  line += "}\n";
+  line += extra + "}\n";
   if (std::fwrite(line.data(), 1, line.size(), digests_) != line.size()) {
     ++dropped_;
     return;
@@ -204,7 +228,7 @@ void Session::Finalize(bool complete) {
     return;
   }
   closed_ = true;
-  for (FILE** file : {&draws_, &digests_, &pcm_}) {
+  for (FILE** file : {&draws_, &digests_, &pcm_, &geometry_}) {
     if (*file && std::fclose(*file)) {
       ++dropped_;
     }
@@ -246,6 +270,10 @@ void Session::WriteManifest(bool complete) {
   if (audio_frames_) {
     exports += ",\"audio\"";
   }
+  if (geometry_bytes_ > sizeof(QaGeomHeader)) {
+    exports += ",\"geom\"";
+  }
+  exports += info_.export_names;
   std::string regions;
   if (info_.ram_page_count) {
     regions = fmt::format(
@@ -265,17 +293,18 @@ void Session::WriteManifest(bool complete) {
       "\"media\":{{\"game_id\":\"{}\",\"file\":\"{}\"}},"
       "\"complete\":{},\"dropped_events\":{},\"first_drop\":\"{}\","
       "\"determinism\":{{\"guest_clocked_audio\":false,"
-      "\"threaded_rendering\":true,\"input\":\"{}\"}},"
+      "\"threaded_rendering\":{},\"rtc_seed\":{},\"input\":\"{}\"}},"
       "\"clocks\":{{\"vblank_hz\":60,\"audio_sample_rate_hz\":48000}},"
       "\"memory_regions\":[{}],\"exports_enabled\":[{}],"
       "\"vblanks_simulated\":{},\"vblanks_digested\":[{},{}],"
       "\"vblanks_captured\":[{}],\"draw_count\":{},"
-      "\"audio_total_frames\":{}}}\n",
+      "\"audio_total_frames\":{}{}}}\n",
       QA_EXPORT_SCHEMA, JsonEscape(info_.helper_git_sha),
       JsonEscape(info_.game_id), JsonEscape(info_.media_file), complete,
-      dropped_, JsonEscape(first_drop_), JsonEscape(info_.input), regions,
-      exports, vblanks_simulated_, first_digest_, last_digest_, captured,
-      draw_count_, audio_frames_);
+      dropped_, JsonEscape(first_drop_), !info_.replay, info_.rtc_seed,
+      JsonEscape(info_.input), regions, exports, vblanks_simulated_,
+      first_digest_, last_digest_, captured, draw_count_, audio_frames_,
+      info_.meta_fields);
   for (const char* name : {"manifest.json", "meta.json"}) {
     if (FILE* file = OpenFile(options_.dir / name)) {
       std::fwrite(json.data(), 1, json.size(), file);

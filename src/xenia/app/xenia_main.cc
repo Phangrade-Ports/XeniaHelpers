@@ -28,8 +28,8 @@
 #include "xenia/base/platform.h"
 #include "xenia/base/profiling.h"
 #include "xenia/base/redux.h"
-#include "xenia/base/utf8.h"
 #include "xenia/base/threading.h"
+#include "xenia/base/utf8.h"
 #include "xenia/config.h"
 #include "xenia/debug/ui/debug_window.h"
 #include "xenia/emulator.h"
@@ -524,6 +524,19 @@ std::vector<std::unique_ptr<hid::InputDriver>> EmulatorApp::CreateInputDrivers(
 }
 
 bool EmulatorApp::OnInitialize() {
+  if (qa_export::SnapshotRequested()) {
+    // A snapshot replay: no window, title or configuration file, so that it
+    // is the same everywhere and leaves the user's settings alone.
+#if XE_ARCH_AMD64 == 1
+    amd64::InitFeatureFlags();
+#elif XE_ARCH_ARM64 == 1
+    arm64::InitFeatureFlags();
+#endif
+    const int result = qa_export::RunSnapshot();
+    xe::FlushLog();
+    std::quick_exit(result);
+  }
+
   Profiler::Initialize();
   Profiler::ThreadEnter("Main");
 

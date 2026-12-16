@@ -29,6 +29,23 @@ namespace gpu {
 class CommandProcessor;
 class Shader;
 
+// The vertex shader is run on the CPU for this many vertices for bbox_px.
+constexpr uint32_t kQaBoundsVertices = 256;
+
+// What the vertex shader exported for one vertex.
+struct QaVertex {
+  float position[4] = {};
+  float interpolators[3][4] = {};
+  uint32_t written = 0;  // Which position components were exported.
+  uint32_t source = 0;   // The place in the draw.
+};
+
+struct QaVertices {
+  std::vector<QaVertex> vertices;
+  std::vector<uint32_t> indices;  // As fetched, empty for auto-indexed draws.
+  uint32_t index_stride = 0;
+};
+
 // XeniaRedux: draw metadata and per-pass eDRAM snapshots. All calls come from
 // the command processor thread.
 class QaCapture {
@@ -42,6 +59,13 @@ class QaCapture {
                  xenos::PrimitiveType prim_type, uint32_t index_count,
                  bool indexed, bool succeeded);
   void OnSwap(CommandProcessor& processor);
+
+  // Trace replay, where each stepped frame is one swap: called between frames,
+  // while the command processor is idle.
+  void BeginReplayFrame(uint64_t frame);
+  void EndReplayFrame(uint64_t frame);
+  uint32_t draws_in_frame() const;
+  bool passes_written() const { return !dumped_passes_.empty(); }
 
  private:
   // What a render pass draws with; a change of any field starts a new pass.
@@ -78,12 +102,21 @@ class QaCapture {
   std::string DrawJson(const RegisterFile& regs, const Shader* vertex_shader,
                        const Shader* pixel_shader,
                        xenos::PrimitiveType prim_type, uint32_t index_count,
-                       bool indexed);
+                       bool indexed, const QaVertices& vertices);
   std::string TexturesJson(const RegisterFile& regs,
                            const Shader* vertex_shader,
                            const Shader* pixel_shader);
-  std::string BoundsJson(const RegisterFile& regs, const Shader* vertex_shader);
+  std::string BoundsJson(const RegisterFile& regs, const QaVertices& vertices);
   std::string TextureDigest(const xenos::xe_gpu_texture_fetch_t& fetch);
+
+  // qa_geometry.cc
+  QaVertices RunVertices(const RegisterFile& regs, const Shader* vertex_shader);
+  // Writes the PGEOM001 record; the draw's geom_ref member, or nothing.
+  std::string WriteGeometry(const RegisterFile& regs,
+                            const Shader* vertex_shader,
+                            xenos::PrimitiveType prim_type,
+                            const QaVertices& vertices, uint64_t vblank,
+                            uint32_t draw);
 
   redux::qa::Session& session_;
   const Memory& memory_;

@@ -11,6 +11,7 @@
 #define XENIA_GPU_TRACE_PLAYER_H_
 
 #include <atomic>
+#include <chrono>
 #include <string>
 
 #include "xenia/base/threading.h"
@@ -45,6 +46,10 @@ class TracePlayer : public TraceReader {
   void SeekCommand(int target_command);
 
   void WaitOnPlayback();
+
+  // XeniaRedux: plays a part of the open trace, given in bytes from its start,
+  // to the end of the part. False if it has not finished in time.
+  bool PlayRange(size_t offset, size_t size, std::chrono::milliseconds timeout);
 
  private:
   void PlayTrace(const uint8_t* trace_data, size_t trace_size,

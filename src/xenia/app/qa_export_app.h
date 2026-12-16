@@ -21,6 +21,13 @@ namespace qa_export {
 // --qa_export was given. Without it nothing here does anything.
 bool Requested();
 
+// --qa-load-snapshot was given.
+bool SnapshotRequested();
+
+// Replays the snapshot, with no window, and returns the exit code. The process
+// should exit straight after.
+int RunSnapshot();
+
 // Opens the export folder and installs the capture hooks. Call after the
 // emulator is set up and before the title launches. Exits on failure.
 void Start(Emulator* emulator, const std::filesystem::path& media);

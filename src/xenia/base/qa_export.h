@@ -18,6 +18,8 @@
 #include <string_view>
 #include <vector>
 
+#include "xenia/base/qa_export_common.h"
+
 // XeniaRedux data export, schema phangrade.emu_export.v1: the writer for the
 // files shared by the GPU, audio and app parts. Thread safe.
 namespace xe {
@@ -32,6 +34,9 @@ struct Options {
   bool ram_deltas = false;
   bool audio = false;
   bool draws = false;
+  // bones_or_verts.bin, and vblank_digests.jsonl without RAM or audio.
+  bool geometry = false;
+  bool digests = false;
 };
 
 struct RunInfo {
@@ -41,6 +46,12 @@ struct RunInfo {
   std::string input;
   // Pages of the single RAM region, 0 without RAM deltas.
   uint32_t ram_page_count = 0;
+  // A trace replay rather than a run of the title.
+  bool replay = false;
+  uint64_t rtc_seed = 0;
+  // More manifest members and more exports_enabled names, each led by a comma.
+  std::string meta_fields;
+  std::string export_names;
 };
 
 std::string JsonEscape(std::string_view text);
@@ -58,14 +69,19 @@ class Session {
 
   // One draws.jsonl line, without the newline.
   void Draw(std::string_view json);
+  // Appends a PGEOM001 record and returns its offset, 0 if it was not written.
+  uint64_t Geometry(const QaDraw& header, const void* payload, size_t bytes);
+  uint64_t dropped() const { return dropped_; }
   // Interleaved stereo s16le at 48 kHz.
   void Audio(const int16_t* samples, size_t frame_count);
   void AudioIgnoredFrames(size_t frame_count);
   // A frames/ PNG that was written.
   void FrameCaptured(uint64_t vblank);
-  // Appends the vblank_digests.jsonl line, when RAM or audio is exported.
-  // ram4k is a JSON object or empty.
-  void Digest(uint64_t vblank, const std::string& ram4k);
+  // Appends the vblank_digests.jsonl line, when RAM, audio or digests are
+  // exported. ram4k is a JSON object or empty; extra is more members, each led
+  // by a comma.
+  void Digest(uint64_t vblank, const std::string& ram4k,
+              const std::string& extra = std::string());
   // Something requested could not be recorded.
   void Drop(std::string_view reason);
 
@@ -83,6 +99,8 @@ class Session {
   FILE* digests_ = nullptr;
   FILE* pcm_ = nullptr;
   FILE* wav_ = nullptr;
+  FILE* geometry_ = nullptr;
+  uint64_t geometry_bytes_ = 0;
   uint64_t draw_count_ = 0;
   uint64_t audio_frames_ = 0;
   uint64_t audio_ignored_frames_ = 0;

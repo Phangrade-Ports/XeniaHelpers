@@ -88,7 +88,8 @@ std::string QaCapture::DrawJson(const RegisterFile& regs,
                                 const Shader* vertex_shader,
                                 const Shader* pixel_shader,
                                 xenos::PrimitiveType prim_type,
-                                uint32_t index_count, bool indexed) {
+                                uint32_t index_count, bool indexed,
+                                const QaVertices& vertices) {
   const auto surface = regs.Get<reg::RB_SURFACE_INFO>();
   const auto edram_mode = regs.Get<reg::RB_MODECONTROL>().edram_mode;
   const uint64_t vs_hash = vertex_shader ? vertex_shader->ucode_data_hash() : 0;
@@ -223,7 +224,7 @@ std::string QaCapture::DrawJson(const RegisterFile& regs,
                        : "none");
   json +=
       "\"textures\":[" + TexturesJson(regs, vertex_shader, pixel_shader) + "],";
-  json += BoundsJson(regs, vertex_shader);
+  json += BoundsJson(regs, vertices);
   return json;
 }
 
