@@ -327,6 +327,7 @@ class D3D12CommandProcessor final : public CommandProcessor {
                  bool major_mode_explicit) override;
 
   bool IssueCopy() override;
+  bool QaReadEdram(std::vector<uint8_t>& edram_out) override;
   XE_NOINLINE
   bool IssueCopy_ReadbackResolvePath();
   void InitializeTrace() override;

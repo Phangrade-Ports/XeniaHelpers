@@ -8,7 +8,10 @@
  */
 
 #include "xenia/base/cvar.h"
+#include <algorithm>
 #include <iostream>
+#include <string>
+#include <vector>
 // https://github.com/nemtrif/utfcpp/issues/85
 #if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
 #define UTF_CPP_CPLUSPLUS _MSVC_LANG
@@ -66,7 +69,24 @@ void ParseLaunchArguments(int& argc, char**& argv,
     options.positional_help(std::string(positional_help));
     options.parse_positional(positional_options);
 
-    auto result = options.parse(argc, argv);
+    // XeniaRedux: accept the cross-emulator --qa-* spellings of the qa_* flags.
+    std::vector<std::string> args(argv, argv + argc);
+    std::vector<const char*> arg_pointers;
+    for (auto& arg : args) {
+      if (arg.rfind("--qa-", 0) == 0) {
+        const size_t end = std::min(arg.find('='), arg.size());
+        std::replace(arg.begin() + 2, arg.begin() + end, '-', '_');
+        std::string name = arg.substr(2, end - 2);
+        if (name == "qa_export_dir") {
+          arg.replace(2, end - 2, "qa_export");
+        } else if (name == "qa_stop_vblank") {
+          arg.replace(2, end - 2, "qa_vblanks");
+        }
+      }
+      arg_pointers.push_back(arg.c_str());
+    }
+
+    auto result = options.parse(argc, arg_pointers.data());
     if (result.count("help")) {
       xe::AttachConsole();
       if (xe::has_console_attached()) {

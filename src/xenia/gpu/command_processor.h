@@ -166,6 +166,10 @@ class CommandProcessor {
   virtual void BeginTracing(const std::filesystem::path& root_path);
   virtual void EndTracing();
 
+  // XeniaRedux: copies the whole eDRAM, with everything drawn so far, out of
+  // the host GPU. Command processor thread only. False where unsupported.
+  virtual bool QaReadEdram(std::vector<uint8_t>& edram_out) { return false; }
+
   virtual void TracePlaybackWroteMemory(uint32_t base_ptr, uint32_t length) = 0;
 
   void RestoreRegisters(uint32_t first_register,

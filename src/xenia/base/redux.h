@@ -30,6 +30,11 @@ inline std::function<void(uint64_t vblank)> vblank_hook;
 // before a forced exit.
 inline std::function<void()> flush_hook;
 
+// Sees every frame the title submits to an audio render driver: 6 channels of
+// 256 big-endian floats each, one channel after another. Set once before the
+// title launches.
+inline std::function<void(size_t client, const float* samples)> audio_hook;
+
 }  // namespace redux
 }  // namespace xe
 

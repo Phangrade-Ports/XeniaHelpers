@@ -682,6 +682,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_XE_SWAP(uint32_t packet,
   uint32_t frontbuffer_height = reader_.ReadAndSwap<uint32_t>();
   reader_.AdvanceRead((count - 4) * sizeof(uint32_t));
 
+  if (XE_UNLIKELY(qa_capture)) {
+    qa_capture->OnSwap(*this);
+  }
+
   COMMAND_PROCESSOR::IssueSwap(frontbuffer_ptr, frontbuffer_width,
                                frontbuffer_height);
 
@@ -1113,11 +1117,19 @@ bool COMMAND_PROCESSOR::ExecutePacketType3Draw(
     // backend's predicate instead of blocking. Surveys themselves are
     // ordinary draws here.
     if (COMMAND_PROCESSOR::PrepareVIZDraw(viz_query_condition)) {
+      if (XE_UNLIKELY(qa_capture)) {
+        qa_capture->BeforeDraw(*this, *register_file_);
+      }
       draw_succeeded = COMMAND_PROCESSOR::IssueDraw(
           vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
           is_indexed ? &index_buffer_info : nullptr,
           xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode,
                                      vgt_draw_initiator.prim_type));
+      if (XE_UNLIKELY(qa_capture)) {
+        qa_capture->AfterDraw(
+            *this, *register_file_, vgt_draw_initiator.prim_type,
+            vgt_draw_initiator.num_indices, is_indexed, draw_succeeded);
+      }
       viz_draw_predicate_ = {};
       if (!draw_succeeded) {
         XELOGE("{}({}, {}, {}): Failed in backend", opcode_name,

@@ -98,6 +98,9 @@ class D3D12RenderTargetCache final : public RenderTargetCache {
   // Returns true if any downloads were submitted to the command processor.
   bool InitializeTraceSubmitDownloads();
   void InitializeTraceCompleteDownloads();
+  // XeniaRedux: after InitializeTraceSubmitDownloads has completed, copies the
+  // eDRAM snapshot (10 MB) out instead of writing it to a trace.
+  bool QaCompleteDownload(void* edram_out);
   void RestoreEdramSnapshot(const void* snapshot);
 
   // For host render targets.

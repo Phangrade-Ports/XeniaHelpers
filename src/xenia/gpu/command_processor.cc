@@ -8,6 +8,7 @@
  */
 
 #include "xenia/gpu/command_processor.h"
+#include "xenia/gpu/qa_capture.h"
 
 #include <algorithm>
 

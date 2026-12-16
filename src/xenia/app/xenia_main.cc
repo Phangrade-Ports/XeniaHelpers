@@ -20,6 +20,7 @@
 #include "third_party/stb/stb_image_write.h"
 #include "xenia/app/discord/discord_presence.h"
 #include "xenia/app/emulator_window.h"
+#include "xenia/app/qa_export_app.h"
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/debugging.h"
@@ -579,6 +580,13 @@ bool EmulatorApp::OnInitialize() {
   cache_root = std::filesystem::absolute(cache_root);
   XELOGI("Host cache root: {}", cache_root);
 
+  if (qa_export::Requested()) {
+    // A recording run: no window, no sound device, no presence updates.
+    cvars::no_window = true;
+    cvars::apu = "nop";
+    cvars::discord = false;
+  }
+
   if (cvars::discord) {
     discord::DiscordPresence::Initialize();
     discord::DiscordPresence::NotPlaying();
@@ -613,6 +621,8 @@ bool EmulatorApp::OnInitialize() {
 void EmulatorApp::OnDestroy() {
   ShutdownEmulatorThreadFromUIThread();
 
+  qa_export::Finish();
+
   if (cvars::discord) {
     discord::DiscordPresence::Shutdown();
   }
@@ -640,13 +650,13 @@ void EmulatorApp::EmulatorThread() {
 
   // Setup and initialize all subsystems. If we can't do something
   // (unsupported system, memory issues, etc) this will fail early.
-  // Without a window, a presenter is only made (offscreen) for snapshots.
+  // Without a window, a presenter is only made (offscreen) for pictures.
   X_STATUS result =
       cvars::no_window
-          ? emulator_->Setup(nullptr, nullptr, true,
-                             !cvars::snapshot_vblanks.empty(),
-                             CreateAudioSystem, CreateGraphicsSystem,
-                             CreateInputDrivers)
+          ? emulator_->Setup(
+                nullptr, nullptr, true,
+                !cvars::snapshot_vblanks.empty() || qa_export::Requested(),
+                CreateAudioSystem, CreateGraphicsSystem, CreateInputDrivers)
           : emulator_->Setup(emulator_window_->window(),
                              emulator_window_->imgui_drawer(), true, true,
                              CreateAudioSystem, CreateGraphicsSystem,
@@ -661,6 +671,7 @@ void EmulatorApp::EmulatorThread() {
     app_context().CallInUIThread(
         [this]() { emulator_window_->SetupGraphicsSystemPresenterPainting(); });
   }
+  qa_export::Start(emulator_.get(), cvars::target);
   SetupReduxVblankHook();
 
   const auto fs = emulator_->file_system();
@@ -874,11 +885,13 @@ void EmulatorApp::SetupReduxVblankHook() {
         --pending_snapshots;
       }).detach();
     }
-    if (exit_at && vblank >= exit_at) {
-      XELOGI("Redux: exiting at vblank {} (--exit_after_vblanks)", vblank);
+    const bool qa_done = qa_export::OnVblank(vblank);
+    if (qa_done || (exit_at && vblank >= exit_at)) {
+      XELOGI("Redux: exiting at vblank {}", vblank);
       for (int i = 0; i < 200 && pending_snapshots > 0; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
       }
+      qa_export::Finish();
       if (redux::flush_hook) {
         redux::flush_hook();
       }

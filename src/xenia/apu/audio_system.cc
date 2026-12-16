@@ -21,6 +21,7 @@
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
 #include "xenia/base/profiling.h"
+#include "xenia/base/redux.h"
 #include "xenia/base/ring_buffer.h"
 #include "xenia/base/string_buffer.h"
 #include "xenia/base/threading.h"
@@ -301,6 +302,9 @@ void AudioSystem::SubmitFrame(size_t index, float* samples) {
       (clients_[index].driver)->SubmitFrame(silence);
     }
     return;
+  }
+  if (redux::audio_hook) {
+    redux::audio_hook(index, samples);
   }
   (clients_[index].driver)->SubmitFrame(samples);
 }

@@ -8,6 +8,7 @@
  */
 
 #include "xenia/gpu/vulkan/vulkan_command_processor.h"
+#include "xenia/gpu/qa_capture.h"
 
 #include <cstdint>
 #include <cstring>

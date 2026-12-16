@@ -22,6 +22,7 @@
 #include "xenia/gpu/draw_util.h"
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/packet_disassembler.h"
+#include "xenia/gpu/qa_capture.h"
 #include "xenia/gpu/registers.h"
 #include "xenia/gpu/xenos.h"
 #include "xenia/gpu/xenos_zpd_report.h"
@@ -3303,6 +3304,16 @@ void D3D12CommandProcessor::InitializeTrace() {
   if (shared_memory_submitted) {
     shared_memory_->InitializeTraceCompleteDownloads();
   }
+}
+
+bool D3D12CommandProcessor::QaReadEdram(std::vector<uint8_t>& edram_out) {
+  if (!BeginSubmission(false) ||
+      !render_target_cache_->InitializeTraceSubmitDownloads() ||
+      !AwaitAllQueueOperationsCompletion()) {
+    return false;
+  }
+  edram_out.resize(xenos::kEdramSizeBytes);
+  return render_target_cache_->QaCompleteDownload(edram_out.data());
 }
 
 bool D3D12CommandProcessor::IssueCopy() {

@@ -1666,6 +1666,23 @@ void D3D12RenderTargetCache::InitializeTraceCompleteDownloads() {
   edram_snapshot_download_buffer_ = nullptr;
 }
 
+bool D3D12RenderTargetCache::QaCompleteDownload(void* edram_out) {
+  if (!edram_snapshot_download_buffer_) {
+    return false;
+  }
+  void* download_mapping;
+  const bool mapped = SUCCEEDED(
+      edram_snapshot_download_buffer_->Map(0, nullptr, &download_mapping));
+  if (mapped) {
+    std::memcpy(edram_out, download_mapping, xenos::kEdramSizeBytes);
+    D3D12_RANGE download_write_range = {};
+    edram_snapshot_download_buffer_->Unmap(0, &download_write_range);
+  }
+  edram_snapshot_download_buffer_->Release();
+  edram_snapshot_download_buffer_ = nullptr;
+  return mapped;
+}
+
 void D3D12RenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
   if (IsDrawResolutionScaled()) {
     // No 1:1 mapping.
