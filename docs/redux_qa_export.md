@@ -83,3 +83,7 @@ the export folder while it plays, beside a temporary settings folder, so that no
 | 2 | The snapshot or the command line was rejected; nothing was written |
 | 3 | The replay crashed or did not finish |
 | 4 | The graphics system could not be set up |
+
+## Accuracy settings
+
+Snapshot replay and recording force the accurate GPU settings: `render_target_path_d3d12=rov` (unless named on the command line), `depth_float24_round`, `depth_float24_convert_in_pixel_shader`, no asynchronous shader compilation, `occlusion_query=strict` with full counters, and the Xenos sample positions. Pixels can differ from the default RTV path by a few levels (up to 74 of 255 on one tested scene); `--render_target_path_d3d12=rtv` gives the old picture.

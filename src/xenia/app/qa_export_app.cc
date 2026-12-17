@@ -82,6 +82,13 @@ DEFINE_transient_string(qa_export_kinds, "", "XeniaRedux: accepted.", "Redux");
 DEFINE_transient_string(qa_capture_vblanks, "", "XeniaRedux: accepted.",
                         "Redux");
 DECLARE_string(replay_input);
+DECLARE_string(render_target_path_d3d12);
+DECLARE_string(occlusion_query);
+DECLARE_bool(depth_float24_round);
+DECLARE_bool(depth_float24_convert_in_pixel_shader);
+DECLARE_bool(async_shader_compilation);
+DECLARE_bool(occlusion_query_full_counters);
+DECLARE_bool(xenos_sample_positions);
 
 namespace xe {
 namespace app {
@@ -137,12 +144,29 @@ void SaveFrame(uint64_t vblank) {
 
 }  // namespace
 
+// The QA oracle runs at maximum accuracy, never at the speed settings: exact eDRAM emulation in
+// the pixel shader (ROV), float24 depth rounded and converted like the Xenos, synchronous shader
+// compilation, real occlusion queries and the Xenos MSAA sample positions. A render target path
+// named on the command line is kept.
+void ApplyAccuracyCvars() {
+  if (cvars::render_target_path_d3d12.empty()) {
+    cvars::render_target_path_d3d12 = "rov";
+  }
+  cvars::depth_float24_round = true;
+  cvars::depth_float24_convert_in_pixel_shader = true;
+  cvars::async_shader_compilation = false;
+  cvars::occlusion_query = "strict";
+  cvars::occlusion_query_full_counters = true;
+  cvars::xenos_sample_positions = true;
+}
+
 bool Requested() { return !cvars::qa_export.empty(); }
 
 bool SnapshotRequested() { return !cvars::qa_load_snapshot.empty(); }
 
 int RunSnapshot() {
 #if XE_PLATFORM_WIN32
+  ApplyAccuracyCvars();
   if (!Requested()) {
     std::fprintf(stderr, "QA replay: --qa-export-dir is needed\n");
     return gpu::kQaReplayRejected;
@@ -168,6 +192,7 @@ void Start(Emulator* emulator, const std::filesystem::path& media) {
   if (!Requested() || state) {
     return;
   }
+  ApplyAccuracyCvars();
   redux::qa::Options options;
   options.dir = cvars::qa_export;
   options.max_vblanks = cvars::qa_vblanks;
